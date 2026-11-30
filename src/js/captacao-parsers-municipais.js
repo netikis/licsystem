@@ -1,4 +1,4 @@
-/* LICSYSTEM — parsers / municipais (Godoy · Ivaí · Cambé · Itapejara · SJP · TR/UNID · Céu Azul · Piraquara · Sarandi · Tomazina · Marquinho · Terra Roxa · Ibaiti · Cornélio · Pato Branco · Clevelândia · Conselheiro Mairinck · Xambrê) */
+/* LICSYSTEM — parsers / municipais (Godoy · Ivaí · Cambé · Itapejara · SJP · TR/UNID · Céu Azul · Piraquara · Sarandi · Tomazina · Marquinho · Terra Roxa · Ibaiti · Cornélio · Pato Branco · Clevelândia · Conselheiro Mairinck · Xambrê · Santa Izabel) */
 (function (LICSYSTEM) {
   "use strict";
   var ctx = LICSYSTEM._ctx || (LICSYSTEM._ctx = {});
@@ -2802,6 +2802,57 @@
       return out;
     }
 
+    /**
+     * Santa Izabel do Oeste — TR "Item Qtd. Und. Descrição do produto Cód. Almox. Valor Unitário Valor Total":
+     *   1. 760 Par Luva de segurança confeccionada em 149588 8,22 6.247,20
+     *   (descrição continua nas linhas seguintes)
+     * Só aceita o próximo nº esperado ("10. Indicada para..." dentro da descrição não é item).
+     */
+    function splitSantaIzabelBlocks(full) {
+      var t = limparPagina(full).replace(/\r\n?/g, "\n");
+      if (foldCeu(t).indexOf("santa izabel") < 0) return [];
+      var start = t.search(/Item\s+Qtd\.?\s+Und\.?\s+Descri/i);
+      if (start < 0) return [];
+      var region = t.slice(start);
+      var end = region.search(/\n\s*VALOR\s+TOTAL:\s*R\$/i);
+      if (end > 80) region = region.slice(0, end);
+
+      var reRow = /^(\d{1,3})\.\s+(\d{1,6}(?:\.\d{3})*)\s+([A-Za-z]{2,8}\.?)\s+(.*?)\s*(\d{5,7})\s+(\d{1,3}(?:\.\d{3})*,\d{2})\s+(\d{1,3}(?:\.\d{3})*,\d{2})\s*$/;
+      var reJunk = /^(?:=====\s*PAGE|C\S+d\.\s*$|Valor\s+Valor\s*$|Item\s+Qtd|Unit\S+rio\s+Total\s*$|Almox\.?\s*$)/i;
+
+      var blocos = [];
+      var cur = null;
+      var lines = region.split("\n");
+      for (var i = 0; i < lines.length; i++) {
+        var ln = String(lines[i] || "").replace(/\s+/g, " ").trim();
+        if (!ln || reJunk.test(ln)) continue;
+        var m = reRow.exec(ln);
+        if (m && parseInt(m[1], 10) === blocos.length + (cur ? 2 : 1)) {
+          if (cur) blocos.push(cur);
+          cur = { row: m, desc: [m[4]] };
+          continue;
+        }
+        if (cur) cur.desc.push(ln);
+      }
+      if (cur) blocos.push(cur);
+      if (blocos.length < 5) return [];
+
+      var out = [];
+      for (var b = 0; b < blocos.length; b++) {
+        var r = blocos[b].row;
+        var qtd = utils.parseBrNum(r[2]);
+        var vu = utils.parseBrNum(r[6]);
+        var vt = utils.parseBrNum(r[7]);
+        if (!(qtd > 0) || !(vt > 0)) continue;
+        var u = String(r[3]).toUpperCase().replace(/\.$/, "");
+        var und = u === "UND" || u === "UNID" ? "UN" : u;
+        var desc = cleanMunicipalDescription(blocos[b].desc.join(" "), 2000);
+        var packed = packMunicipioRow(parseInt(r[1], 10), qtd, und, desc, vu, vt);
+        if (utils.isLinhaProdutoEdital(packed)) out.push(packed);
+      }
+      return out;
+    }
+
     deps.packMunicipioRow = packMunicipioRow;
     deps.splitGodoyMoreiraBlocks = splitGodoyMoreiraBlocks;
     deps.splitSaoJoaoIvaiBlocks = splitSaoJoaoIvaiBlocks;
@@ -2822,6 +2873,7 @@
     deps.splitClevelandiaBlocks = splitClevelandiaBlocks;
     deps.splitConselheiroMairinckBlocks = splitConselheiroMairinckBlocks;
     deps.splitXambreBlocks = splitXambreBlocks;
+    deps.splitSantaIzabelBlocks = splitSantaIzabelBlocks;
 
     if (typeof bag.registerModelos === "function") {
       bag.registerModelos([
@@ -3103,6 +3155,18 @@
           tryWithoutHint: true,
           hint: function (raw) {
             return foldCeu(raw).indexOf("xambre") >= 0 && /Item\s+ITEM\s*-\s*DESCRI/i.test(raw);
+          }
+        },
+        {
+          id: "santa-izabel-tr",
+          label: "Santa Izabel do Oeste — TR Item/Qtd./Und./Descrição/Cód. Almox.",
+          family: "municipais",
+          split: "splitSantaIzabelBlocks",
+          minItems: 5,
+          priority: 24,
+          tryWithoutHint: true,
+          hint: function (raw) {
+            return foldCeu(raw).indexOf("santa izabel") >= 0 && /Item\s+Qtd\.?\s+Und\.?\s+Descri/i.test(raw);
           }
         },
         {
