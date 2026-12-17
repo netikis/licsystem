@@ -1,4 +1,4 @@
-/* LICSYSTEM — parsers / municipais (Godoy · Ivaí · Cambé · Itapejara · SJP · TR/UNID · Céu Azul · Piraquara · Sarandi · Tomazina · Marquinho · Terra Roxa · Ibaiti · Cornélio · Pato Branco · Clevelândia · Conselheiro Mairinck · Xambrê · Santa Izabel) */
+/* LICSYSTEM — parsers / municipais (Godoy · Ivaí · Cambé · Itapejara · SJP · TR/UNID · Céu Azul · Piraquara · Sarandi · Tomazina · Marquinho · Terra Roxa · Ibaiti · Cornélio · Pato Branco · Clevelândia · Conselheiro Mairinck · Xambrê · Santa Izabel · Palotina) */
 (function (LICSYSTEM) {
   "use strict";
   var ctx = LICSYSTEM._ctx || (LICSYSTEM._ctx = {});
@@ -2853,6 +2853,59 @@
       return out;
     }
 
+    /**
+     * Palotina — Anexo I "Item Cód Descrição do Material unid Qtd Média R$ Total R$":
+     *   1 52183 Abraçadeira de nylon 280x4,8mm c/100 pac 208 14,88 3.095,04
+     * Só a primeira tabela (até TOTAL). As pesquisas de preço repetem os itens fora de ordem.
+     */
+    function splitPalotinaBlocks(full) {
+      var t = limparPagina(full).replace(/\r\n?/g, "\n");
+      if (foldCeu(t).indexOf("palotina") < 0) return [];
+      var start = t.search(/Item\s+C[oó]d\s+Descri\S*\s+do\s+Material\s+unid\s+Qtd\s+M[eé]dia/i);
+      if (start < 0) return [];
+      var region = t.slice(start);
+      var end = region.search(/\n\s*TOTAL\s+\d{1,3}(?:\.\d{3})*,\d{2}|\n\s*2\.2\s+Detalhamento/i);
+      if (end > 80) region = region.slice(0, end);
+
+      var reRow = new RegExp(
+        "^(\\d{1,3})\\s+(\\d{4,6})\\s+(.*?)\\s+(pac|unid|und|kg|m|mt|barra)\\s+(\\d{1,3}(?:\\.\\d{3})+|\\d{1,6})\\s+(\\d{1,3}(?:\\.\\d{3})*,\\d{2})\\s+(\\d{1,3}(?:\\.\\d{3})*,\\d{2})\\s*$",
+        "i"
+      );
+      var reJunk = /^(?:=====\s*PAGE|Munic[ií]pio\s+de\s+Palotina|Rua\s+Aldir|Fone\s*\(|Email|Item\s+C[oó]d\s+Descri)/i;
+
+      var blocos = [];
+      var cur = null;
+      var lines = region.split("\n");
+      for (var i = 0; i < lines.length; i++) {
+        var ln = String(lines[i] || "").replace(/\s+/g, " ").trim();
+        if (!ln || reJunk.test(ln)) continue;
+        var m = reRow.exec(ln);
+        if (m && parseInt(m[1], 10) === blocos.length + (cur ? 2 : 1)) {
+          if (cur) blocos.push(cur);
+          cur = { row: m, desc: [m[3]] };
+          continue;
+        }
+        if (cur) cur.desc.push(ln);
+      }
+      if (cur) blocos.push(cur);
+      if (blocos.length < 10) return [];
+
+      var out = [];
+      for (var b = 0; b < blocos.length; b++) {
+        var r = blocos[b].row;
+        var qtd = utils.parseBrNum(r[5]);
+        var vu = utils.parseBrNum(r[6]);
+        var vt = utils.parseBrNum(r[7]);
+        if (!(qtd > 0) || !(vt > 0)) continue;
+        var u = String(r[4]).toUpperCase();
+        var und = u === "UNID" || u === "UND" ? "UN" : u;
+        var desc = cleanMunicipalDescription(blocos[b].desc.join(" "), 2000);
+        var packed = packMunicipioRow(parseInt(r[1], 10), qtd, und, desc, vu, vt);
+        if (utils.isLinhaProdutoEdital(packed)) out.push(packed);
+      }
+      return out;
+    }
+
     deps.packMunicipioRow = packMunicipioRow;
     deps.splitGodoyMoreiraBlocks = splitGodoyMoreiraBlocks;
     deps.splitSaoJoaoIvaiBlocks = splitSaoJoaoIvaiBlocks;
@@ -2874,6 +2927,7 @@
     deps.splitConselheiroMairinckBlocks = splitConselheiroMairinckBlocks;
     deps.splitXambreBlocks = splitXambreBlocks;
     deps.splitSantaIzabelBlocks = splitSantaIzabelBlocks;
+    deps.splitPalotinaBlocks = splitPalotinaBlocks;
 
     if (typeof bag.registerModelos === "function") {
       bag.registerModelos([
@@ -3167,6 +3221,21 @@
           tryWithoutHint: true,
           hint: function (raw) {
             return foldCeu(raw).indexOf("santa izabel") >= 0 && /Item\s+Qtd\.?\s+Und\.?\s+Descri/i.test(raw);
+          }
+        },
+        {
+          id: "palotina-tr",
+          label: "Palotina — TR Item/Cód/Descrição/unid/Qtd/Média/Total",
+          family: "municipais",
+          split: "splitPalotinaBlocks",
+          minItems: 10,
+          priority: 22,
+          tryWithoutHint: true,
+          hint: function (raw) {
+            return (
+              foldCeu(raw).indexOf("palotina") >= 0 &&
+              /Item\s+C[oó]d\s+Descri\S*\s+do\s+Material\s+unid\s+Qtd\s+M[eé]dia/i.test(raw)
+            );
           }
         },
         {
